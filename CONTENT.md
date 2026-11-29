@@ -375,7 +375,7 @@ joined device's step logs it and applies nothing.
 
 ## Joining a device
 
-A newly installed device joins the storage network with one script, run once (an imprint firstboot
+A newly installed device joins the storage network with one script, run once (a humno firstboot
 hook does it on a fresh install) and harmless to run again:
 
 - **Linux** (systemd; Arch, Debian or Fedora): `sudo join/storage-join.sh`
@@ -401,9 +401,9 @@ it installs Syncthing's start step (`join/storage-connections.sh`) with
 that applies no profile.
 
 Run from a terminal with no parameters and no `STORAGE_JOIN_*` variable set, either script asks the
-three questions of imprint's review screen first: the node (a drive root, a folder, or none), the
+three questions of humno's review screen first: the node (a drive root, a folder, or none), the
 threshold (0 to 100, with the bands named; 0 only after confirming that it keeps everything, backups
-included; an existing node keeps its own) and whether to join now. Anything else (imprint's hook,
+included; an existing node keeps its own) and whether to join now. Anything else (humno's hook,
 CI) runs without asking, from the settings. A folder node is also listed in its volume's
 `.storage/nodes.toml`, which is how the host agent finds it, and a node inside another (a folder in
 a listed folder node or on a drive node's volume, or a drive node over listed folders) is refused

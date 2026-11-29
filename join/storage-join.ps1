@@ -16,14 +16,14 @@ is handed to the agent on a rerun: the task, that Syncthing and the rules the jo
 links are left out on Windows, as tools/drive-sync does.
 
 Settings (parameters, or the same environment variables as the Linux script): STORAGE_JOIN_KEY,
-IMPRINT_PERSONAL, STORAGE_DASHBOARD, STORAGE_JOIN_ROOT (default F:\), STORAGE_JOIN_NAME (default the
+HUMNO_PERSONAL, STORAGE_DASHBOARD, STORAGE_JOIN_ROOT (default F:\), STORAGE_JOIN_NAME (default the
 name of the device list's entry with this device's Syncthing ID, from STORAGE_JOIN_LAYOUT, by default
 data\drive-sync.toml, else the computer's name),
 STORAGE_JOIN_THRESHOLD (default 50; 0 only with STORAGE_JOIN_ALLOW_KEEP_ALL=1) and
 STORAGE_JOIN_OFFLINE_DIR (a folder with a Tailscale MSI).
 
 Run from a console with no parameters and none of the STORAGE_JOIN_* variables set, it asks for the
-node, the threshold and whether to join, as imprint's review screen does. A folder node is also listed
+node, the threshold and whether to join, as humno's review screen does. A folder node is also listed
 in its drive's .storage\nodes.toml; a node inside another is refused.
 #>
 param(
@@ -113,7 +113,7 @@ function Install-Tailscale {
 
 function Get-AuthKey {
     if ($AuthKey) { return $AuthKey }
-    $keyFile = if ($env:IMPRINT_PERSONAL) { Join-Path $env:IMPRINT_PERSONAL "tailscale.key" } else { $null }
+    $keyFile = if ($env:HUMNO_PERSONAL) { Join-Path $env:HUMNO_PERSONAL "tailscale.key" } else { $null }
     if ($keyFile -and (Test-Path $keyFile)) { return (Get-Content -Raw $keyFile).Trim() }
     throw "not on the tailnet yet and no auth key: pass -AuthKey (or STORAGE_JOIN_KEY) or put personal\tailscale.key on the stick"
 }
@@ -664,7 +664,7 @@ function Select-JoinThreshold {
 
 function Test-HasAuthKey {
     if ($AuthKey) { return $true }
-    return [bool]($env:IMPRINT_PERSONAL -and (Test-Path -LiteralPath (Join-Path $env:IMPRINT_PERSONAL "tailscale.key")))
+    return [bool]($env:HUMNO_PERSONAL -and (Test-Path -LiteralPath (Join-Path $env:HUMNO_PERSONAL "tailscale.key")))
 }
 
 function Select-JoinNow {
