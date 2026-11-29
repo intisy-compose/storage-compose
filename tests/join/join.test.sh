@@ -367,7 +367,7 @@ check "new keys drop the copy kept for the old device ID" false "$([[ -e /data5/
 echo "The auth key from the stick's personal folder:"
 echo NeedsLogin > /run/fake-tailscale/state
 mkdir -p /stick/personal && echo "tskey-from-stick" > /stick/personal/tailscale.key
-check "exit code" 0 "$(IMPRINT_PERSONAL=/stick/personal run_join)"
+check "exit code" 0 "$(HUMNO_PERSONAL=/stick/personal run_join)"
 check "tailscale up" "--auth-key=tskey-from-stick --hostname=p53" "$(tail -n 1 /run/fake-tailscale/up-calls)"
 
 echo "Refusals:"

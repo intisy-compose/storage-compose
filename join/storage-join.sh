@@ -2,11 +2,11 @@
 # Joins this Linux device to the storage network (specs/2026-10-20-connect-devices-design.md, the join
 # script): installs Tailscale and Syncthing if missing and joins the tailnet, writes the node file for
 # the data root and runs Syncthing with its home on the node, registers with the storage dashboard,
-# applies the answer to Syncthing and links the home folders. Run as root (an imprint firstboot hook);
+# applies the answer to Syncthing and links the home folders. Run as root (a humno firstboot hook);
 # a second run changes nothing and exits 0.
 #
 # Settings, all optional:
-#   STORAGE_JOIN_KEY        Tailscale auth key; else $IMPRINT_PERSONAL/tailscale.key
+#   STORAGE_JOIN_KEY        Tailscale auth key; else $HUMNO_PERSONAL/tailscale.key
 #   STORAGE_DASHBOARD       the dashboard's join API, default https://storage.<tailnet>
 #   STORAGE_JOIN_ROOT       the data root that becomes this device's node, default /data
 #   STORAGE_JOIN_NAME       the node and device name, default the name of the device list's entry
@@ -19,7 +19,7 @@
 #   STORAGE_JOIN_OFFLINE_REPO  a pacman repository directory (the stick's `offline`) tried first
 #
 # Run from a terminal with none of these set, it asks for the node, the threshold and whether to join,
-# as imprint's review screen does. A folder node is also listed in its volume's .storage/nodes.toml.
+# as humno's review screen does. A folder node is also listed in its volume's .storage/nodes.toml.
 set -euo pipefail
 
 readonly HOME_LINKS="Documents:Documents Pictures:Pictures Music:Music Videos:Videos Downloads:Downloads Desktop:Desktop Templates:Templates Public:Public Documents/GitHub:code"
@@ -122,8 +122,8 @@ tailnet_state() { tailscale status --json 2> /dev/null | jq -r '.BackendState //
 
 auth_key() {
     if [[ -n "${STORAGE_JOIN_KEY:-}" ]]; then printf '%s' "$STORAGE_JOIN_KEY"; return; fi
-    local key_file="${IMPRINT_PERSONAL:-}/tailscale.key"
-    if [[ -n "${IMPRINT_PERSONAL:-}" && -s "$key_file" ]]; then tr -d '[:space:]' < "$key_file"; return; fi
+    local key_file="${HUMNO_PERSONAL:-}/tailscale.key"
+    if [[ -n "${HUMNO_PERSONAL:-}" && -s "$key_file" ]]; then tr -d '[:space:]' < "$key_file"; return; fi
     fail "not on the tailnet yet and no auth key: set STORAGE_JOIN_KEY or put personal/tailscale.key on the stick"
 }
 
@@ -707,7 +707,7 @@ choose_threshold() {
     done
 }
 
-has_auth_key() { [[ -n "${STORAGE_JOIN_KEY:-}" || ( -n "${IMPRINT_PERSONAL:-}" && -s "$IMPRINT_PERSONAL/tailscale.key" ) ]]; }
+has_auth_key() { [[ -n "${STORAGE_JOIN_KEY:-}" || ( -n "${HUMNO_PERSONAL:-}" && -s "$HUMNO_PERSONAL/tailscale.key" ) ]]; }
 
 choose_join() {
     local default=yes
