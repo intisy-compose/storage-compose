@@ -4,7 +4,7 @@
 # under test tags, runs them in Docker on loop and device-mapper drives labelled c24t-*, injects each
 # failure and checks what the array does. Never touches a real drive and publishes nothing.
 # Runs from Git Bash on Windows (Docker Desktop) or from Linux. Without arguments it runs them all:
-#   baseline drop-return gone-for-good two-at-once data1 io-errors smart parity-during-sync bit-rot
+#   baseline drop-return gone-for-good two-at-once data1 late io-errors smart parity-during-sync bit-rot
 set -u
 export MSYS_NO_PATHCONV=1
 
@@ -235,6 +235,28 @@ scenario_data1() {
     expect_match "notified stopped" "storage is stopped" "$sent"
 }
 
+# The stack starts with none of the array's drives connected: the mounter gets ready, the array's
+# services wait in their gate, and once the drives are connected they restart onto them.
+scenario_late() {
+    local role
+    say "late: the stack starts without the array, whose drives are connected afterwards"
+    "${compose[@]}" stop syncthing kopia pool snapraid dashboard mounter > /dev/null 2>&1
+    for role in data1 data2 data3 parity1; do lab drop "$role" > /dev/null; done
+    "${compose[@]}" up -d mounter pool snapraid dashboard kopia syncthing || { fail "up without the array"; return; }
+    eventually "the mounter is ready without the array" healthy 90 docker inspect -f '{{.State.Health.Status}}' c24t-mounter
+    eventually "the array is reported absent" false 60 lab query '.present'
+    expect "no generation while data1 is away" "" "$(docker exec c24t-lab sh -c "sed -n 's/^generation=//p' /status/array.env")"
+    eventually "Syncthing waits in its gate" yes 60 sh -c "docker logs c24t-syncthing 2>&1 | grep -q 'array-gate: the array is not connected here' && echo yes"
+    eventually "Kopia waits in its gate" yes 60 sh -c "docker logs c24t-kopia 2>&1 | grep -q 'array-gate: the array is not connected here' && echo yes"
+    eventually "the dashboard shows the array absent" absent 60 lab dashboard-state
+    for role in data1 data2 data3 parity1; do lab return "$role" > /dev/null; done
+    wait_state "the array is healthy once its drives are here" '.state == "healthy" and .complete' 120
+    eventually "Syncthing answers and runs every folder" "" 120 lab storage-paused
+    eventually "Kopia" running 90 lab kopia
+    lab wait-synced 120 > /dev/null
+    check_peer_kept_everything
+}
+
 # F3: a drive that stays connected but returns I/O errors goes read-only and counts as lost.
 scenario_io_errors() {
     local mark
@@ -333,7 +355,7 @@ scenario_bit_rot() {
     expect_match "notified the failed scrub" "scrub failed" "$sent"
 }
 
-all_scenarios=(baseline drop-return gone-for-good two-at-once data1 io-errors smart parity-during-sync bit-rot)
+all_scenarios=(baseline drop-return gone-for-good two-at-once data1 late io-errors smart parity-during-sync bit-rot)
 scenarios=("$@")
 [ ${#scenarios[@]} -gt 0 ] || scenarios=("${all_scenarios[@]}")
 [[ " ${scenarios[*]} " == *" baseline "* ]] || scenarios=(baseline "${scenarios[@]}")
