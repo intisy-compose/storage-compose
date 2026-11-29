@@ -4,7 +4,7 @@ import type { JoinedRound, LayoutRound, NodeFileAction } from "./applyLayout.js"
 import { type HandoffContract, handoffResultFile } from "./handoffFeed.js";
 import { RequestError } from "./http.js";
 import { type IndexEntry } from "./handoffFeed.js";
-import { type JoinRecords, type JoinedDevice, isDeviceName } from "./join.js";
+import { type JoinRecords, type JoinedDevice, isCallerDevice, isDeviceName } from "./join.js";
 import { ReportClient, type JoinedFileRecord, type JoinedFolderReport, type JoinedOp, type ReportedDevice } from "./joinedClient.js";
 import type { LocalInstance } from "./instanceResolver.js";
 import type { LocalNodeInfo } from "./instanceResolver.js";
@@ -190,7 +190,7 @@ export function joinedClaimFor(nodeId: string, deviceId: string | undefined, now
 export async function joinedNodeOwner(dependencies: { admit: (addresses: string[]) => Promise<WhoIs>; records: JoinRecords }, addresses: string[], nodeId: string, report: JoinedNodeReport, layout: SetupLayout | null): Promise<JoinedDevice> {
   const caller = await dependencies.admit(addresses).catch(() => null);
   const records = Object.values(await dependencies.records.all());
-  const owner = caller?.nodeName ? records.find((device) => device.tailnetName === caller.nodeName && device.syncthingDeviceId === report.deviceId) : undefined;
+  const owner = caller ? records.find((device) => isCallerDevice(device, caller) && device.syncthingDeviceId === report.deviceId) : undefined;
   const listed = layout?.nodes.find((node) => node.id === nodeId);
   const listedDevice = listed ? layout?.devices.find((device) => device.name === listed.device) : undefined;
   if (!owner || (listed && listedDevice?.id !== report.deviceId)) throw new RequestError(404, `no node ${nodeId} of the calling device`);

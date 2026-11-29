@@ -5,6 +5,8 @@ import { tailnetProxy, tailscaleSocket } from "./settings.js";
 export interface WhoIs {
   loginName: string | null;
   tags: string[];
+  /** Tailscale's stable node ID: a device keeps it across renames, and a new device never gets a removed one's. */
+  nodeId: string;
   nodeName: string;
   addresses: string[];
 }
@@ -36,7 +38,7 @@ function localApi<T>(path: string, timeoutMs = 5000): Promise<{ status: number; 
 }
 
 export interface WhoIsResponse {
-  Node?: { Name?: string; Tags?: string[]; Addresses?: string[] };
+  Node?: { StableID?: string; Name?: string; Tags?: string[]; Addresses?: string[] };
   UserProfile?: { LoginName?: string };
 }
 
@@ -47,6 +49,7 @@ export function parseWhoIs(body: WhoIsResponse | null): WhoIs | null {
   return {
     loginName: tags.length > 0 ? null : (body.UserProfile?.LoginName ?? null),
     tags,
+    nodeId: body.Node.StableID ?? "",
     nodeName: (body.Node.Name ?? "").replace(/\.$/, ""),
     addresses: body.Node.Addresses ?? [],
   };
