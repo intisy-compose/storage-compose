@@ -15,10 +15,15 @@ Describe "a tailnet-only listen list" {
         Test-IsTailnetOnlyListen @("tcp://[fd7a:115c:a1e0:ab12:4843:cd96:6258:b240]:22001") | Should Be $true
     }
 
-    It "is never an address outside the tailnet ranges" {
+    It "is the loopback address a node falls back to without a tailnet address" {
+        Test-IsTailnetOnlyListen @("tcp://127.0.0.1:22001") | Should Be $true
+        Test-IsTailnetOnlyListen @("tcp://[::1]:22001") | Should Be $true
+    }
+
+    It "is never an address outside the tailnet ranges and loopback" {
         foreach ($address in @(
             "tcp://0.0.0.0:22001", "tcp://192.168.1.5:22001", "tcp://10.0.0.2:22001", "tcp://100.63.255.255:22001", "tcp://100.128.0.1:22001",
-            "tcp://127.0.0.1:22001", "tcp://[::]:22001", "tcp://[fd7a:115c:a1e1::1]:22001", "tcp://[fd00::1]:22001", "tcp://storage.example.ts.net:22001",
+            "tcp://[::]:22001", "tcp://[fd7a:115c:a1e1::1]:22001", "tcp://[fd00::1]:22001", "tcp://storage.example.ts.net:22001",
             "tcp://100.64.1:22001"
         )) {
             Test-IsTailnetOnlyListen @($address) | Should Be $false
