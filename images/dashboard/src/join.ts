@@ -28,6 +28,8 @@ export interface JoinedDevice {
   os: JoinRequest["os"];
   nodes: JoinNodeRequest[];
   joinedAt: string;
+  /** The owner of the device's entries; the name beside it is only shown, since a reused name would inherit a removed device's entries. */
+  tailnetNodeId: string;
   tailnetName: string;
   setup: SetupRecordResult | null;
 }
@@ -73,6 +75,11 @@ export function isDeviceId(value: string): boolean {
 /** The node ID a device without a dashboard of its own is shown by, taken from its Syncthing device ID. */
 export function joinedNodeId(deviceId: string): string {
   return `device-${deviceId.slice(0, 7).toLowerCase()}`;
+}
+
+/** Whether the caller is the tailnet node that joined as this device. */
+export function isCallerDevice(device: JoinedDevice, caller: WhoIs): boolean {
+  return caller.nodeId !== "" && device.tailnetNodeId === caller.nodeId;
 }
 
 /**
@@ -195,6 +202,7 @@ export async function handleJoin(dependencies: JoinDependencies, addresses: stri
     os: request.os,
     nodes: request.nodes,
     joinedAt: known?.joinedAt ?? dependencies.now().toISOString(),
+    tailnetNodeId: caller.nodeId,
     tailnetName: caller.nodeName,
     setup,
   });

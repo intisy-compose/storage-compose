@@ -3,9 +3,10 @@ import { describe, it } from "node:test";
 import { type JoinDependencies, admitCaller } from "../src/join.js";
 import { type StatusResponse, type WhoIsResponse, parseOwnLogin, parseWhoIs } from "../src/tailnet.js";
 
-/** `tailscale whois --json 100.75.76.90` from the storage node, 2026-10-21, trimmed to what is read. */
+/** `tailscale whois --json 100.75.76.90` from the storage node, 2026-10-21, trimmed to what is read; the StableID is the pc's own `tailscale status --json`, 2026-11-30. */
 const pcWhoIs: WhoIsResponse = {
   Node: {
+    StableID: "nVXbGrE3rj11CNTRL",
     Name: "win-pc-von-finn.tail5c385a.ts.net.",
     Addresses: ["100.75.76.90/32", "fd7a:115c:a1e0::ca38:4c5c/128"],
   },
@@ -37,6 +38,7 @@ describe("the tailnet's answers about a caller", () => {
     assert.deepEqual(parseWhoIs(pcWhoIs), {
       loginName: "finn@birich.de",
       tags: [],
+      nodeId: "nVXbGrE3rj11CNTRL",
       nodeName: "win-pc-von-finn.tail5c385a.ts.net",
       addresses: ["100.75.76.90/32", "fd7a:115c:a1e0::ca38:4c5c/128"],
     });

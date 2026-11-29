@@ -3,7 +3,7 @@ import type { ConnectionProfile, HostNetwork, NodeAddresses, PeerTable, ProfileR
 import { connectionsRound } from "../applyConnections.js";
 import { ProfileError, defaultProfile, formatProfile, parseProfile } from "../connectionProfile.js";
 import { RequestError, readBody, sendJson } from "../http.js";
-import { type JoinRecords, joinedNodeId } from "../join.js";
+import { type JoinRecords, isCallerDevice, joinedNodeId } from "../join.js";
 import { collectPeerTable, localPeerTable } from "../peerSources.js";
 import type { NodeConnections } from "../peerTable.js";
 import { newlyStrandedPairs } from "../reachability.js";
@@ -122,12 +122,10 @@ function tailnetNetworks(caller: WhoIs): HostNetwork[] {
   return caller.addresses.map((address) => ({ kind: "tailnet", address: address.replace(/\/\d+$/, "") }));
 }
 
-/** A joined device's node entry, answered only to that device as tailscale names it; any other caller is told there is no such node. */
+/** A joined device's node entry, answered only to the tailnet node that joined as that device; any other caller is told there is no such node. */
 export async function joinedNodeConnections(dependencies: NodeCallerDependencies, addresses: string[], nodeId: string): Promise<NodeConnections> {
   const caller = await dependencies.admit(addresses).catch(() => null);
-  const owner = caller?.nodeName
-    ? Object.values(await dependencies.records.all()).find((device) => device.tailnetName === caller.nodeName && joinedNodeId(device.syncthingDeviceId) === nodeId)
-    : undefined;
+  const owner = caller ? Object.values(await dependencies.records.all()).find((device) => isCallerDevice(device, caller) && joinedNodeId(device.syncthingDeviceId) === nodeId) : undefined;
   if (!caller || !owner) throw new RequestError(404, `no node ${nodeId} of the calling device`);
   const connections = dependencies.connectionsOf({ nodeId, deviceId: owner.syncthingDeviceId, syncPort: joinedDeviceSyncPort, networks: tailnetNetworks(caller) });
   if (!connections) throw new RequestError(503, "this host has not resolved its connections yet; ask again in a minute");

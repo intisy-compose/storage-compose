@@ -68,10 +68,10 @@ function setup(overrides: Partial<JoinDependencies> & { callers?: Record<string,
   let invalidations = 0;
   const instance = new FakeInstance("private-array", ["documents", "documents-github", "projects", "videos"]);
   const callers: Record<string, WhoIs> = overrides.callers ?? {
-    "100.64.0.5": { loginName: owner, tags: [], nodeName: "p53.example.ts.net", addresses: ["100.64.0.5/32"] },
-    "100.64.0.6": { loginName: null, tags: ["tag:storage"], nodeName: "stick.example.ts.net", addresses: [] },
-    "100.64.0.7": { loginName: "guest@example.com", tags: [], nodeName: "guest.example.ts.net", addresses: [] },
-    "100.64.0.8": { loginName: null, tags: ["tag:server"], nodeName: "server.example.ts.net", addresses: [] },
+    "100.64.0.5": { loginName: owner, tags: [], nodeId: "nP531CNTRL", nodeName: "p53.example.ts.net", addresses: ["100.64.0.5/32"] },
+    "100.64.0.6": { loginName: null, tags: ["tag:storage"], nodeId: "nStick1CNTRL", nodeName: "stick.example.ts.net", addresses: [] },
+    "100.64.0.7": { loginName: "guest@example.com", tags: [], nodeId: "nGuest1CNTRL", nodeName: "guest.example.ts.net", addresses: [] },
+    "100.64.0.8": { loginName: null, tags: ["tag:server"], nodeId: "nServer1CNTRL", nodeName: "server.example.ts.net", addresses: [] },
   };
   const dependencies: JoinDependencies = {
     whois: async (address) => callers[address] ?? null,
@@ -122,7 +122,16 @@ describe("join admission", () => {
     assert.equal(instance.devices[0].autoAcceptFolders, false, "sent explicitly, never left to syncthing's defaults");
     assert.deepEqual(instance.shares.sort(), [`documents-github:${p53Id}`, `documents:${p53Id}`, `projects:${p53Id}`]);
     assert.equal(records.p53.syncthingDeviceId, p53Id);
+    assert.deepEqual([records.p53.tailnetNodeId, records.p53.tailnetName], ["nP531CNTRL", "p53.example.ts.net"]);
     assert.deepEqual(commits, [`p53 ${p53Id}`]);
+  });
+
+  it("records the tailnet node that joins again, so the record follows a reinstalled Tailscale and a renamed node", async () => {
+    const { dependencies, records } = setup();
+    await handleJoin(dependencies, ["100.64.0.5"], p53Request);
+    const reinstalled = { ...dependencies, whois: async () => ({ loginName: owner, tags: [], nodeId: "nP532CNTRL", nodeName: "p53-1.example.ts.net", addresses: ["100.64.0.15/32"] }) };
+    await handleJoin(reinstalled, ["100.64.0.15"], p53Request);
+    assert.deepEqual([records.p53.tailnetNodeId, records.p53.tailnetName], ["nP532CNTRL", "p53-1.example.ts.net"]);
   });
 
   it("enters a join in Activity in words and drops the shared local build", async () => {

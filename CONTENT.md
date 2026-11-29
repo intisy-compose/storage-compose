@@ -166,7 +166,10 @@ admit (from the setup repo's folder list, priority 80 for `synced`, 30 for `arch
 leaves its node), and records the device in the setup repo (`SETUP_REPO_DIR`, by default the stack's
 own data repo in `data/`, with the list at `SETUP_LAYOUT`, by default `data/drive-sync.toml`) with a
 commit and a push, or, while that repo holds no list, on this host only. Calling it again with the
-same name and ID is harmless; a known name with another device ID gets 409.
+same name and ID is harmless; a known name with another device ID gets 409. The record keeps the
+caller's Tailscale stable node ID, and a device's own nodes (its connections entry, its layered
+sync) are answered only to that node: a new device that takes a removed one's MagicDNS name gets
+nothing, and a renamed one keeps its nodes. A join again records the node that called.
 
 ## The data repo
 
