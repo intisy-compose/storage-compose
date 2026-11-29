@@ -124,9 +124,16 @@ function Get-NodeConnections($Node) {
     return $entry
 }
 
-$tailnetPrefixes = @(
+<#
+.NOTES
+Loopback is the fallback's host too: a node started while the host has no tailnet address listens on
+127.0.0.1 until it has one.
+#>
+$fallbackListenPrefixes = @(
     [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("100.64.0.0"); length = 10 },
-    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("fd7a:115c:a1e0::"); length = 48 }
+    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("fd7a:115c:a1e0::"); length = 48 },
+    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("127.0.0.0"); length = 8 },
+    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("::1"); length = 128 }
 )
 
 function Test-IsInPrefix([System.Net.IPAddress]$Address, $Prefix) {
@@ -140,16 +147,16 @@ function Test-IsInPrefix([System.Net.IPAddress]$Address, $Prefix) {
     return $true
 }
 
-function Test-IsTailnetAddress([string]$Text) {
+function Test-IsFallbackListenHost([string]$Text) {
     $address = $null
     if ($Text -notmatch '^(\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$' -or -not [System.Net.IPAddress]::TryParse($Text, [ref]$address)) { return $false }
-    return @($tailnetPrefixes | Where-Object { Test-IsInPrefix $address $_ }).Count -gt 0
+    return @($fallbackListenPrefixes | Where-Object { Test-IsInPrefix $address $_ }).Count -gt 0
 }
 
 function Test-IsTailnetOnlyListen($Addresses) {
     $list = @($Addresses)
     if ($list.Count -ne 1 -or "$($list[0])" -notmatch '^tcp://(\[(?<host>[^\]]+)\]|(?<host>[^:/\[\]]+)):\d+$') { return $false }
-    return Test-IsTailnetAddress $Matches.host
+    return Test-IsFallbackListenHost $Matches.host
 }
 
 <#
