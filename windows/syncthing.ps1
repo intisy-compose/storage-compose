@@ -124,8 +124,32 @@ function Get-NodeConnections($Node) {
     return $entry
 }
 
+$tailnetPrefixes = @(
+    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("100.64.0.0"); length = 10 },
+    [pscustomobject]@{ network = [System.Net.IPAddress]::Parse("fd7a:115c:a1e0::"); length = 48 }
+)
+
+function Test-IsInPrefix([System.Net.IPAddress]$Address, $Prefix) {
+    $addressBytes = $Address.GetAddressBytes()
+    $networkBytes = $Prefix.network.GetAddressBytes()
+    if ($addressBytes.Length -ne $networkBytes.Length) { return $false }
+    for ($bit = 0; $bit -lt $Prefix.length; $bit++) {
+        $mask = 0x80 -shr ($bit % 8)
+        if (($addressBytes[[math]::Floor($bit / 8)] -band $mask) -ne ($networkBytes[[math]::Floor($bit / 8)] -band $mask)) { return $false }
+    }
+    return $true
+}
+
+function Test-IsTailnetAddress([string]$Text) {
+    $address = $null
+    if ($Text -notmatch '^(\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)$' -or -not [System.Net.IPAddress]::TryParse($Text, [ref]$address)) { return $false }
+    return @($tailnetPrefixes | Where-Object { Test-IsInPrefix $address $_ }).Count -gt 0
+}
+
 function Test-IsTailnetOnlyListen($Addresses) {
-    return @($Addresses).Count -eq 1 -and "$(@($Addresses)[0])" -match '^tcp://(?!0\.0\.0\.0:)'
+    $list = @($Addresses)
+    if ($list.Count -ne 1 -or "$($list[0])" -notmatch '^tcp://(\[(?<host>[^\]]+)\]|(?<host>[^:/\[\]]+)):\d+$') { return $false }
+    return Test-IsTailnetAddress $Matches.host
 }
 
 <#
