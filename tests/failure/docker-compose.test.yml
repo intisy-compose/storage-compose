@@ -50,7 +50,7 @@ services:
       lab:
         condition: service_started
       pool:
-        condition: service_healthy
+        condition: service_started
 
   peer:
     image: ghcr.io/syncthing/syncthing:2.1.6

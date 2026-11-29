@@ -1,10 +1,12 @@
 #!/bin/sh
-# Opens (or creates, the first time) the repository on the pool and serves it to the clients while
+# Waits for the array and its pool (array-gate.sh), then opens (or creates, the first time) the repository on the pool and serves it to the clients while
 # every drive of the array is present; it pauses while one is away, so no snapshot records a missing
 # drive's files as deleted.
 #   kopia.sh                   the server
 #   kopia.sh user <user@host>  add or reset a client account and print its password
 set -eu
+
+[ "${1:-}" = user ] || POOL_MOUNT=/mnt/storage/pool sh /array-gate.sh
 
 export KOPIA_CONFIG_PATH=/state/repository.config
 export KOPIA_LOG_DIR=/state/logs

@@ -12,6 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 config_file="$here/config.env"
 example_file="$here/config.env.example"
 compose=(docker compose --project-directory "$here" --env-file "$config_file")
+tailnet_state_folder="$here/data/tailscale"
 
 # shellcheck source=gateway/tailnet-node.sh
 . "$here/gateway/tailnet-node.sh"
@@ -66,7 +67,7 @@ wait_for_mounter() {
     step "Mounting the array..."
     "${compose[@]}" up -d mounter
     for _ in $(seq 45); do
-        [ "$(docker inspect -f '{{.State.Health.Status}}' storage-mounter 2>/dev/null)" = healthy ] && { ok "Array mounted and locked"; return; }
+        [ "$(docker inspect -f '{{.State.Health.Status}}' storage-mounter 2>/dev/null)" = healthy ] && { show_array_presence; return; }
         [ "$(docker inspect -f '{{.State.Running}}' storage-mounter 2>/dev/null)" = false ] && break
         sleep 2
     done
@@ -75,13 +76,21 @@ wait_for_mounter() {
     fail "The mounter did not get ready."
 }
 
-has_joined() {
-    "${compose[@]}" exec -T mounter test -f "/mnt/storage/$(config_value ARRAY_PREFIX storage)-data1/.storage/tailscale/tailscaled.state"
+is_array_held() {
+    [ -n "$("${compose[@]}" exec -T mounter sed -n 's/^generation=//p' /status/array.env 2>/dev/null)" ]
 }
+
+show_array_presence() {
+    if is_array_held; then ok "Array mounted and locked"; return; fi
+    ok "The array $(config_value ARRAY_PREFIX storage) is not connected here, or another host holds it (the dashboard says which)."
+    ok "The gateway, the dashboard and the bridge start without it; its services start once its drives are here."
+}
+
+has_joined() { [ -f "$tailnet_state_folder/tailscaled.state" ]; }
 
 connect_tailnet() {
     if [ -z "$(config_value TS_AUTHKEY)" ] && ! has_joined; then
-        fail "TS_AUTHKEY is empty in config.env and this array has not joined the tailnet yet. Create a key at https://login.tailscale.com/admin/settings/keys"
+        fail "TS_AUTHKEY is empty in config.env and this stack has not joined the tailnet yet. Create a key at https://login.tailscale.com/admin/settings/keys"
     fi
     step "Joining the tailnet..."
     "${compose[@]}" up -d tailscale
@@ -130,45 +139,11 @@ start_array() {
 
 stop_array() { step "Stopping everything and unmounting..."; "${compose[@]}" down; }
 
-# remove_array_tailnet_identity FOLDER NAME: removes the node the array's tailscaled.state in FOLDER
-# identifies, then that state, through the mounter. Fails when the node may still be in the tailnet,
-# which keeps the state so delete can run again.
-remove_array_tailnet_identity() {
-    local folder=$1 name=$2 node_id result=0
-    if ! "${compose[@]}" exec -T mounter test -f "$folder/tailscaled.state"; then
-        ok "No node identity on the array, so no node is removed from the tailnet."
-        return 0
-    fi
-    node_id=$("${compose[@]}" exec -T mounter cat "$folder/tailscaled.state" | tailnet_node_id) || node_id=""
-    if [ -z "$node_id" ]; then
-        printf '\033[31m%s\033[0m\n' "The array's tailscaled.state names no node, so none is removed and the state is kept." \
-            "  Remove $name on the Machines page, $tailnet_machines_page." >&2
-        return 1
-    fi
-    remove_tailnet_node "$node_id" "$name" "$config_file" || result=$?
-    if [ "$result" -eq 1 ]; then
-        printf '\033[31m%s\033[0m\n' "The array's tailnet state is kept, so delete can run again." >&2
-        return 1
-    fi
-    "${compose[@]}" exec -T mounter rm -rf "$folder" || { printf '\033[31m%s\033[0m\n' "Could not remove $folder from the array." >&2; return 1; }
-    ok "Removed the tailnet state from the array; the next up joins the tailnet fresh."
-}
-
-# invoke_delete: how the stack is deleted: its node leaves the tailnet, its tailnet state goes from the
-# array, then everything stops as in down, so a later up joins fresh. The node key lives on the array,
-# which only the running mounter has mounted and down unmounts, so unlike the other stacks the node is
-# removed before the down: tailscale stops first so the node is quiet. Once started, the down always runs.
+# invoke_delete: how the stack is deleted: everything stops as in down, then its node leaves the
+# tailnet and its tailnet state goes from data/tailscale, so a later up joins fresh.
 invoke_delete() {
-    local folder name removed=true
-    [ "$(docker inspect -f '{{.State.Running}}' storage-mounter 2>/dev/null)" = true ] ||
-        fail "The node identity is on the array, which is not mounted; run './docker-compose.sh up' first, then delete."
-    folder="/mnt/storage/$(config_value ARRAY_PREFIX storage)-data1/.storage/tailscale"
-    name=$(config_value STORAGE_HOST "$(config_value TS_HOSTNAME storage)")
-    step "Stopping the tailnet node..."
-    "${compose[@]}" stop tailscale || true
-    remove_array_tailnet_identity "$folder" "$name" || removed=false
     stop_array
-    $removed || exit 1
+    remove_tailnet_identity "$tailnet_state_folder" "$(config_value STORAGE_HOST "$(config_value TS_HOSTNAME storage)")" "$config_file" || exit 1
     ok "Deleted. The volumes stay in Docker; remove this folder to finish."
 }
 
@@ -241,9 +216,9 @@ usage() {
     cat <<'EOF'
 Usage: ./docker-compose.sh [accept-smart|credentials|data|delete|down|drives|init-config|kopia-user|logs|migrate-labels|restart|scrub|snapraid|status|sync|up|url]
   init-config  Create config.env, name this host and generate the notification topic
-  up           Mount and lock the array, join the tailnet, start the stack (default)
+  up           Mount and lock the array when it is connected, join the tailnet, start the stack (default; the array's services wait for the array)
   down         Stop the stack, release the lock and unmount
-  delete       With the array mounted: remove the stack's node from the tailnet (with TS_API_TOKEN) and its tailnet state from the array, then down; for a stack being removed
+  delete       down, then remove the stack's node from the tailnet (with TS_API_TOKEN) and its tailnet state from data/tailscale; for a stack being removed
   restart      down, then up
   status       Show the containers and their health
   logs         [service]  follow logs, e.g. logs mounter
