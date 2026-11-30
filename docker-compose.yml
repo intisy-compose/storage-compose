@@ -171,8 +171,9 @@ services:
     container_name: storage-samba
     restart: unless-stopped
     network_mode: "service:gateway"
-    entrypoint: ["/bin/sh", "-c", "sh /array-gate.sh && exec /init"]
+    entrypoint: ["/bin/sh", "-c", "sh /array-gate.sh && ln -sfn \"/mnt/storage/$$ARRAY_PREFIX-data1/.storage/secrets\" /secrets && exec /init"]
     environment:
+      ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
       TZ: ${TIMEZONE:-Europe/Berlin}
     volumes:
       - ./services/array-gate.sh:/array-gate.sh:ro
@@ -180,7 +181,6 @@ services:
       - ./services/samba/config.yml:/data/config.yml:ro
       - samba-data:/data
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
     depends_on:
       gateway:
         condition: service_started
@@ -201,7 +201,7 @@ services:
     environment:
       ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
       STGUIPORT: 8385
-      STHOMEDIR: /var/syncthing/config
+      STHOMEDIR: /mnt/storage/${ARRAY_PREFIX:-storage}-data1/.storage/syncthing
     # The image's own check probes 8384, which in the shared namespace is Tailscale serve's TLS port.
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -m 2 \"http://$$(sh /namespace-address.sh --single):8385/rest/noauth/health\" | grep -q OK"]
@@ -215,8 +215,6 @@ services:
       - ./images/nodes/apply-connections.sh:/apply-connections.sh:ro
       - ./images/nodes/connection-profile.jq:/connection-profile.jq:ro
       - storage-status:/status:ro
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/syncthing:/var/syncthing/config
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
     depends_on:
       gateway:
@@ -308,12 +306,11 @@ services:
     image: storage-kopia:local
     container_name: storage-kopia
     restart: unless-stopped
+    environment:
+      ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
     volumes:
       - ./services/array-gate.sh:/array-gate.sh:ro
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
-      - ${STORAGE_ROOT:-/mnt/storage}/pool/kopia:/repository
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/kopia:/state
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
       - kopia-cache:/cache
       - storage-status:/status:ro
     depends_on:

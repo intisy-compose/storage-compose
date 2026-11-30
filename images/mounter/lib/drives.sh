@@ -157,7 +157,7 @@ notice_lost_drives() {
 unmount_lost_drives() {
     local label
     for label in $(mounted_labels); do
-        was_away "$label" && umount -l "$(mount_point "$label")" && log "unmounted $label, which is away"
+        was_away "$label" && umount -l "$(mount_point "$label")" && log "unmounted $label, which is away" && rm -f "$array_runtime/claimed"
     done
 }
 

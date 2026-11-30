@@ -39,13 +39,13 @@ check "passes at once with the pool mounted too" 0 "$(run_gate /)"
 
 printf 'state=stopped\ngeneration=\n' > "$array_env"
 ( sleep 2; printf 'state=healthy\ngeneration=4-1700000100\n' > "$array_env" ) &
-check "waits while data1 is away, then exits for the restart" 3 "$(run_gate)"
+check "waits while data1 is away, then passes" 0 "$(run_gate)"
 check "says it waits" 1 "$(grep -c 'the array is not connected here' "$scratch/out")"
-check "says it restarts" 1 "$(grep -c 'restarting onto it' "$scratch/out")"
+check "says the array is here" 1 "$(grep -c 'the array is here' "$scratch/out")"
 
 rm -f "$array_env"
 ( sleep 2; printf 'generation=5-1700000200\n' > "$array_env" ) &
-check "waits while there is no array.env yet" 3 "$(run_gate)"
+check "waits while there is no array.env yet" 0 "$(run_gate)"
 
 printf 'generation=6-1700000300\n' > "$array_env"
 mkdir -p "$scratch/pool"

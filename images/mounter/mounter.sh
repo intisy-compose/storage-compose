@@ -63,7 +63,7 @@ if [ "${1:-}" = disk-labels ]; then report_disk_labels; exit 0; fi
 
 # The secrets live on the array, so every host that runs it presents the same passwords.
 ensure_service_state() {
-    state_dir_is_writable || return 0
+    state_dir_is_writable || { log "$prefix-data1 is read-only, so the services' state on it is not checked"; return 0; }
     mkdir -p "$state_dir/secrets" "$state_dir/kopia" "$state_dir/syncthing"
     chmod 700 "$state_dir/secrets"
     chown "$service_user_id:$service_user_id" "$state_dir/syncthing"

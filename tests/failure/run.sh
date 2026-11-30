@@ -248,7 +248,7 @@ scenario_late() {
     expect "no generation while data1 is away" "" "$(docker exec c24t-lab sh -c "sed -n 's/^generation=//p' /status/array.env")"
     eventually "Syncthing waits in its gate" yes 60 sh -c "docker logs c24t-syncthing 2>&1 | grep -q 'array-gate: the array is not connected here' && echo yes"
     eventually "Kopia waits in its gate" yes 60 sh -c "docker logs c24t-kopia 2>&1 | grep -q 'array-gate: the array is not connected here' && echo yes"
-    eventually "the dashboard shows the array absent" absent 60 lab dashboard-state
+    eventually "the dashboard has the array as not present" false 60 docker exec c24t-lab sh -c "curl -fsS -m 10 http://dashboard:8080/api/state | jq -r '.array.present'"
     for role in data1 data2 data3 parity1; do lab return "$role" > /dev/null; done
     wait_state "the array is healthy once its drives are here" '.state == "healthy" and .complete' 120
     eventually "Syncthing answers and runs every folder" "" 120 lab storage-paused

@@ -57,8 +57,8 @@ minutes. `down` releases them.
 shows it absent (or in use by the other host), and the gateway, tailscale, the dashboard, the bridge
 and the drive and folder nodes run as usual. Syncthing, Samba and Kopia wait in
 `services/array-gate.sh` until the mounter holds `data1` (and, for Kopia, the pool is mounted),
-then restart once onto the live drive; nothing has to be run when the drives arrive, and a reboot
-without them behaves the same. A device cannot join while the cluster is absent, since a join adds
+reaching it through `/mnt/storage` rather than bind mounts of paths on it; nothing has to be run
+when the drives arrive, and a reboot without them behaves the same. A device cannot join while the cluster is absent, since a join adds
 it to the cluster's Syncthing.
 
 ### Moving an array from the old labels
