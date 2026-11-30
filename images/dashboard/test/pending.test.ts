@@ -66,6 +66,7 @@ const pcJoin: JoinedDevice = {
   os: "windows",
   nodes: [],
   joinedAt: "2026-10-21T01:38:06.691Z",
+  tailnetNodeId: "nVXbGrE3rj11CNTRL",
   tailnetName: "pc.example.ts.net",
   setup: { committed: true, pushed: true, message: "pc is already in the setup repo" },
 };
