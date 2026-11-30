@@ -1,7 +1,8 @@
 # The portable storage array, reachable over Tailscale and on this host's loopback. Start it through
 # docker-compose.ps1 (Windows, passes the drives through to WSL first) or docker-compose.sh
-# (Linux); both pass --env-file config.env. All state lives on the array, so the drives carry the
-# node's identity between hosts.
+# (Linux); both pass --env-file config.env. The array's services keep their state on the array's
+# data1 and wait for it (services/array-gate.sh), so the rest runs without the array; the tailnet
+# identity is this host's, in data/tailscale.
 name: storage-compose
 
 # The scheduler and the dashboard run the same snapraid.sh, sharing its job lock in storage-status.
@@ -153,40 +154,39 @@ services:
       dashboard:
         condition: service_started
 
-  # The node key lives on the array, so the drives carry the node's identity between hosts.
   tailscale:
     extends: { file: gateway/gateway.yml, service: tailscale }
     container_name: storage-tailscale
     environment:
       TS_HOSTNAME: ${TS_HOSTNAME:-storage}
       TS_OUTBOUND_HTTP_PROXY_LISTEN: gateway:1055
-    volumes:
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/tailscale:/var/lib/tailscale
-    depends_on:
-      mounter:
-        condition: service_healthy
 
   # Samba and Syncthing share the gateway's namespace, so tailnet ports 445 and 22000 reach them
   # directly through serve.json; only the gateway publishes ports: the web ports on loopback, the sync
-  # ports (22000, 22021-22099 and the bridge's 22100) on every interface.
+  # ports (22000, 22021-22099 and the bridge's 22100) on every interface. The pool is only started
+  # before them, never awaited: it is healthy only with the array, which their gate waits for.
+  # s6-overlay's /init must be PID 1, so the gate execs it.
   samba:
     image: ghcr.io/crazy-max/samba:4.23.8
     container_name: storage-samba
     restart: unless-stopped
     network_mode: "service:gateway"
+    entrypoint: ["/bin/sh", "-c", "sh /array-gate.sh && ln -sfn \"/mnt/storage/$$ARRAY_PREFIX-data1/.storage/secrets\" /secrets && exec /init"]
     environment:
+      ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
       TZ: ${TIMEZONE:-Europe/Berlin}
     volumes:
+      - ./services/array-gate.sh:/array-gate.sh:ro
+      - storage-status:/status:ro
       - ./services/samba/config.yml:/data/config.yml:ro
       - samba-data:/data
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
     depends_on:
       gateway:
         condition: service_started
         restart: true
       pool:
-        condition: service_healthy
+        condition: service_started
 
   syncthing:
     build:
@@ -201,7 +201,7 @@ services:
     environment:
       ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
       STGUIPORT: 8385
-      STHOMEDIR: /var/syncthing/config
+      STHOMEDIR: /mnt/storage/${ARRAY_PREFIX:-storage}-data1/.storage/syncthing
     # The image's own check probes 8384, which in the shared namespace is Tailscale serve's TLS port.
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS -m 2 \"http://$$(sh /namespace-address.sh --single):8385/rest/noauth/health\" | grep -q OK"]
@@ -209,20 +209,19 @@ services:
       timeout: 10s
     volumes:
       - ./gateway/namespace-address.sh:/namespace-address.sh:ro
+      - ./services/array-gate.sh:/array-gate.sh:ro
       - ./services/syncthing/start.sh:/start.sh:ro
       - ./services/syncthing/guard.sh:/guard.sh:ro
       - ./images/nodes/apply-connections.sh:/apply-connections.sh:ro
       - ./images/nodes/connection-profile.jq:/connection-profile.jq:ro
       - storage-status:/status:ro
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/syncthing:/var/syncthing/config
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
       - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
     depends_on:
       gateway:
         condition: service_started
         restart: true
       pool:
-        condition: service_healthy
+        condition: service_started
 
   # One Syncthing per drive, folder and further array node, each with the identity on its own
   # storage; they share the gateway's namespace, so tailnet ports 22021 to 22099 reach them.
@@ -279,8 +278,7 @@ services:
 
   # The host's one bridge: a private relay (no public pool, no status listener) for peers that share
   # no network with a Docker node. Its key lives in the data repo's gitignored secrets, so the relay id
-  # survives a rebuild. Once started it does not need the array, but it starts with the gateway, which
-  # today waits for the array.
+  # survives a rebuild; it never needs the array.
   bridge:
     image: syncthing/relaysrv:2.1.7@sha256:300b85361ff06f46940e24912c67d6230af3e74d84c6edc38a640d847ac76828
     container_name: storage-bridge
@@ -308,15 +306,16 @@ services:
     image: storage-kopia:local
     container_name: storage-kopia
     restart: unless-stopped
+    environment:
+      ARRAY_PREFIX: ${ARRAY_PREFIX:-storage}
     volumes:
-      - ${STORAGE_ROOT:-/mnt/storage}/pool/kopia:/repository
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/kopia:/state
-      - ${STORAGE_ROOT:-/mnt/storage}/${ARRAY_PREFIX:-storage}-data1/.storage/secrets:/secrets:ro
+      - ./services/array-gate.sh:/array-gate.sh:ro
+      - ${STORAGE_ROOT:-/mnt/storage}:/mnt/storage:rslave
       - kopia-cache:/cache
       - storage-status:/status:ro
     depends_on:
       pool:
-        condition: service_healthy
+        condition: service_started
 
 # Syncthing binds its local discovery listener to every address and has no setting to choose one,
 # so a tailnet device can send it announcements; they only suggest addresses, and every connection

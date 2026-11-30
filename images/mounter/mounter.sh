@@ -63,6 +63,7 @@ if [ "${1:-}" = disk-labels ]; then report_disk_labels; exit 0; fi
 
 # The secrets live on the array, so every host that runs it presents the same passwords.
 ensure_service_state() {
+    state_dir_is_writable || { log "$prefix-data1 is read-only, so the services' state on it is not checked"; return 0; }
     mkdir -p "$state_dir/secrets" "$state_dir/kopia" "$state_dir/syncthing"
     chmod 700 "$state_dir/secrets"
     chown "$service_user_id:$service_user_id" "$state_dir/syncthing"
@@ -124,17 +125,8 @@ mkdir -p "$root" "$status_root" "$runtime"
 start_event_watchers
 scan_devices
 select_array "$cluster"
-mount_found_drives
-if ! is_mounted "$prefix-data1"; then log "no drive labelled $prefix-data1 found; it holds the stack state"; exit 1; fi
-if lock_holder_is_live_elsewhere; then
-    log "the array is in use by $(cut -d' ' -f1 "$state_dir/lock") (seen less than ${lock_timeout}s ago); refusing"
-    unmount_all
-    exit 1
-fi
-write_lock
-ensure_service_state
 link_cluster_status
-log "holding the array $prefix as $node"
+log "looking for the array $cluster as $node; the stack's services on it wait until its $cluster-data1 is mounted and held"
 [ -n "$ntfy_topic" ] || log "NTFY_TOPIC is empty: notifications are only logged"
 
 # A device's node appears before it can be read (a disk before its partitions, a mapper device before

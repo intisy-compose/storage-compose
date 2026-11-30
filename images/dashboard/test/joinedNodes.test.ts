@@ -49,9 +49,9 @@ admitted = true
 `;
 }
 
-const record: JoinedDevice = { name: "stick", syncthingDeviceId: stickId, os: "linux", nodes: [], joinedAt: "2026-11-01", tailnetName: "stick-host", setup: null };
+const record: JoinedDevice = { name: "stick", syncthingDeviceId: stickId, os: "linux", nodes: [], joinedAt: "2026-11-01", tailnetNodeId: "nStick1CNTRL", tailnetName: "stick-host", setup: null };
 const records: JoinRecords = { all: async () => ({ stick: record }), put: async () => undefined };
-const caller: WhoIs = { nodeName: "stick-host", loginName: "finn", tags: [], addresses: ["100.64.0.5"] } as unknown as WhoIs;
+const caller: WhoIs = { nodeId: "nStick1CNTRL", nodeName: "stick-host", loginName: "finn", tags: [], addresses: ["100.64.0.5"] };
 const now = new Date("2026-11-08T12:00:00Z");
 
 function folderReport(id: string, path: string, type = "sendreceive") {
@@ -97,6 +97,17 @@ describe("a joined device's report", () => {
     await assert.rejects(answerJoinedNode(dependencies(layout), ["100.64.0.5"], "b001", report()), /no node b001 of the calling device/);
     await assert.rejects(answerJoinedNode(dependencies(parseLayout(layoutText()), { admit: async () => { throw new Error("refused"); } }), ["1.2.3.4"], "b001", report()), /no node b001/);
     await assert.rejects(answerJoinedNode(dependencies(parseLayout(layoutText())), ["100.64.0.5"], "b001", report({ deviceId: otherId })), /no node b001/);
+  });
+
+  it("is told about no node of a removed device whose name a new device took", async () => {
+    const reusedName = async (): Promise<WhoIs> => ({ ...caller, nodeId: "nStick2CNTRL" });
+    await assert.rejects(answerJoinedNode(dependencies(parseLayout(layoutText()), { admit: reusedName }), ["100.64.0.5"], "b001", report()), /no node b001 of the calling device/);
+  });
+
+  it("is still the node of its device after the device is renamed on the tailnet", async () => {
+    const renamed = async (): Promise<WhoIs> => ({ ...caller, nodeName: "stick-renamed" });
+    const answer = await answerJoinedNode(dependencies(parseLayout(layoutText({ apply: false })), { admit: renamed }), ["100.64.0.5"], "b001", report());
+    assert.equal(answer.nodeId, "b001");
   });
 
   it("gets a report-mode plan and writes nothing while the node does not apply", async () => {
@@ -190,8 +201,8 @@ describe("whose node it is", () => {
   });
 
   const devicesWith = (...names: JoinedDevice[]): JoinRecords => ({ all: async () => Object.fromEntries(names.map((device) => [device.name, device])), put: async () => undefined });
-  const otherRecord: JoinedDevice = { ...record, name: "other", syncthingDeviceId: otherId, tailnetName: "other-host" };
-  const otherCaller = { ...caller, nodeName: "other-host" } as WhoIs;
+  const otherRecord: JoinedDevice = { ...record, name: "other", syncthingDeviceId: otherId, tailnetNodeId: "nOther1CNTRL", tailnetName: "other-host" };
+  const otherCaller: WhoIs = { ...caller, nodeId: "nOther1CNTRL", nodeName: "other-host" };
 
   it("every device has its own claim on an unlisted id, so a squatter cannot keep the real owner out, and neither sees the other", async () => {
     forgetHeardNodes();

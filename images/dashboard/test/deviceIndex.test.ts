@@ -219,7 +219,7 @@ describe("device index", () => {
 
   it("a join record does not rename a host a dashboard reports, even while it does not answer", () => {
     const p53Node = node("2b90", "p53", p53Id, { local: false, host: "p53", dashboardUrl: "https://p53.example.ts.net" });
-    const joined = { name: "p53-laptop", syncthingDeviceId: p53Id, os: "linux" as const, nodes: [], joinedAt: "2026-10-20T00:00:00Z", tailnetName: "p53.example.ts.net", setup: null };
+    const joined = { name: "p53-laptop", syncthingDeviceId: p53Id, os: "linux" as const, nodes: [], joinedAt: "2026-10-20T00:00:00Z", tailnetNodeId: "nP531CNTRL", tailnetName: "p53.example.ts.net", setup: null };
     const response = deviceIndex(sources({ otherHosts: [{ host: "p53", nodes: [p53Node], answer: null }], joins: [joined] }));
 
     assert.equal(device(response, "p53").name, "p53");

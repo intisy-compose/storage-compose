@@ -418,13 +418,15 @@ describe("a joined device's connections", () => {
     os: "linux",
     nodes: [{ kind: "folder", path: "/home/finn/storage", threshold: 50 }],
     joinedAt: "2026-11-01T10:00:00.000Z",
+    tailnetNodeId: "nLaptop1CNTRL",
     tailnetName: "laptop.tail.ts.net",
     setup: null,
   };
   const records: JoinRecords = { all: async () => ({ laptop }), put: async () => {} };
   const callers: Record<string, WhoIs> = {
-    "100.64.0.9": { loginName: "finn@birich.de", tags: [], nodeName: "laptop.tail.ts.net", addresses: ["100.64.0.9/32"] },
-    "100.64.0.10": { loginName: "finn@birich.de", tags: [], nodeName: "phone.tail.ts.net", addresses: ["100.64.0.10/32"] },
+    "100.64.0.9": { loginName: "finn@birich.de", tags: [], nodeId: "nLaptop1CNTRL", nodeName: "laptop.tail.ts.net", addresses: ["100.64.0.9/32"] },
+    "100.64.0.10": { loginName: "finn@birich.de", tags: [], nodeId: "nPhone1CNTRL", nodeName: "phone.tail.ts.net", addresses: ["100.64.0.10/32"] },
+    "100.64.0.11": { loginName: "finn@birich.de", tags: [], nodeId: "nLaptop2CNTRL", nodeName: "laptop.tail.ts.net", addresses: ["100.64.0.11/32"] },
   };
 
   async function connectionsRound(): Promise<ConnectionsRound> {
@@ -452,6 +454,12 @@ describe("a joined device's connections", () => {
     await assert.rejects(joinedNodeConnections(dependencies(connections), ["100.64.0.10"], nodeId), { status: 404 });
     await assert.rejects(joinedNodeConnections(dependencies(connections), ["100.64.0.77"], nodeId), { status: 404 });
     await assert.rejects(joinedNodeConnections(dependencies(connections), ["100.64.0.9"], "storage"), { status: 404 });
+  });
+
+  it("the node endpoint refuses a new device that reuses the owner's name", async () => {
+    const connections = await connectionsRound();
+
+    await assert.rejects(joinedNodeConnections(dependencies(connections), ["100.64.0.11"], joinedNodeId(laptopDevice)), { status: 404 });
   });
 
   it("the owning device gets its node's entry, its peers on the tailnet included", async () => {
