@@ -104,6 +104,7 @@ mirror_state() {
 
 unmount_all() {
     local target
+    rm -f "$array_runtime/claimed"
     for target in "$root/$prefix"-*; do
         [[ ${target##*/} =~ $label_pattern ]] && mountpoint -q "$target" && umount "$target" && log "unmounted ${target##*/}"
     done
@@ -120,12 +121,16 @@ write_held_status() {   # <holder>
 }
 
 # Another host's live lock means the drives moved here without a clean stop; this host leaves the
-# whole array alone until the lock expires. The cluster is checked once, at the start.
+# whole array alone until the lock expires. The cluster's claim also creates the services' state.
 claim_array() {
     local holder
-    [ "$prefix" = "$cluster" ] && return 0
     is_mounted "$prefix-data1" || return 0
-    if ! lock_holder_is_live_elsewhere; then write_lock; return 0; fi
+    if ! lock_holder_is_live_elsewhere; then
+        write_lock
+        [ "$prefix" = "$cluster" ] && ensure_service_state
+        [ -e "$array_runtime/claimed" ] || { touch "$array_runtime/claimed"; log "holding the array $prefix as $node"; }
+        return 0
+    fi
     holder=$(cut -d' ' -f1 "$state_dir/lock")
     log "array $prefix is in use by $holder (seen less than ${lock_timeout}s ago); leaving it alone"
     echo "$holder" > "$array_runtime/held_by"

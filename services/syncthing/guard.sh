@@ -49,8 +49,8 @@ resume_released_folders() {
 
 generation() { sed -n 's/^generation=//p' "$array_env" 2>/dev/null; }
 
-# The config folder is a bind mount of data1; once data1 is mounted anew, only a fresh container sees
-# the live one, so Syncthing is stopped and Docker restarts the container.
+# Syncthing still holds the old data1's files open once data1 is mounted anew, so it is stopped and
+# Docker restarts the container.
 started_on=$(generation)
 until request GET /system/ping > /dev/null 2>&1; do sleep 2; done
 log "watching $wanted"

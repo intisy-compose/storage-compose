@@ -40,7 +40,12 @@ select_array() {   # <id>
     mkdir -p "$status_dir"
 }
 
-log() { local line; line="$(date -u +%FT%TZ) $*"; echo "$line"; mkdir -p "$(dirname "$log_file")" && echo "$line" >> "$log_file"; }
+log() {
+    local line; line="$(date -u +%FT%TZ) $*"
+    echo "$line"
+    mountpoint -q "$root/$prefix-data1" || return 0
+    mkdir -p "$(dirname "$log_file")" && echo "$line" >> "$log_file"
+}
 
 array_name() {
     local name

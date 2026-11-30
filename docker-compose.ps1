@@ -21,6 +21,7 @@ $smartctlPackage = "winget install --id smartmontools.smartmontools --version 7.
 . (Join-Path $PSScriptRoot "windows\agent-install.ps1")
 . (Join-Path $PSScriptRoot "gateway\tailnet-node.ps1")
 $composeProject = "storage-compose"
+$tailnetStateFolder = Join-Path $PSScriptRoot "data\tailscale"
 $attachRequestFile = Join-Path $PSScriptRoot $attachRequestFileName
 $attachStateFile = Join-Path $PSScriptRoot $attachStateFileName
 
@@ -229,9 +230,8 @@ function Connect-WslDisks {
     Show-RequestProblems $state
     $disks = @($state.disks | Where-Object { $_ })
     if (-not $disks) {
-        Write-Err "No USB disk holds only Linux filesystem partitions, so nothing was passed through."
-        Write-Err "'.\docker-compose.ps1 attach' lists the USB disks and what each is."
-        exit 1
+        Write-OK "No USB disk holds only Linux filesystem partitions, so none is passed through now; the host agent passes the array's drives through once they are connected."
+        Write-OK "'.\docker-compose.ps1 attach' lists the USB disks and what each is."
     }
     foreach ($disk in $disks) { Write-OK "disk $($disk.number) $($disk.model) passed through" }
 }
@@ -352,7 +352,7 @@ function Wait-ForMounter {
     $deadline = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $deadline) {
         $health = docker inspect -f "{{.State.Health.Status}}" storage-mounter 2>$null
-        if ($health -eq "healthy") { Write-OK "Array mounted and locked"; return }
+        if ($health -eq "healthy") { Show-ArrayPresence; return }
         $running = docker inspect -f "{{.State.Running}}" storage-mounter 2>$null
         if ($running -eq "false") { break }
         Start-Sleep -Seconds 2
@@ -363,21 +363,29 @@ function Wait-ForMounter {
     exit 1
 }
 
+function Test-IsArrayHeld {
+    $generation = docker compose @composeArgs exec -T mounter sed -n "s/^generation=//p" /status/array.env 2>$null
+    return [bool]"$generation".Trim()
+}
+
+function Show-ArrayPresence {
+    if (Test-IsArrayHeld) { Write-OK "Array mounted and locked"; return }
+    $prefix = Get-ConfigValue "ARRAY_PREFIX" "storage"
+    Write-OK "The array $prefix is not connected here, or another host holds it (the dashboard says which)."
+    Write-OK "The gateway, the dashboard and the bridge start without it; its services start once its drives are here."
+}
+
 function Get-TailnetStatus {
     $raw = docker compose @composeArgs exec -T tailscale tailscale --socket=/var/run/tailscale/tailscaled.sock status --json 2>$null
     if (-not $raw) { return $null }
     try { return ($raw | Out-String | ConvertFrom-Json) } catch { return $null }
 }
 
-function Test-HasJoined {
-    $prefix = Get-ConfigValue "ARRAY_PREFIX" "storage"
-    docker compose @composeArgs exec -T mounter test -f "/mnt/storage/$prefix-data1/.storage/tailscale/tailscaled.state"
-    return $LASTEXITCODE -eq 0
-}
+function Test-HasJoined { return Test-Path -LiteralPath (Join-Path $tailnetStateFolder "tailscaled.state") -PathType Leaf }
 
 function Connect-Tailnet {
     if (-not (Get-ConfigValue "TS_AUTHKEY" "") -and -not (Test-HasJoined)) {
-        Write-Err "TS_AUTHKEY is empty in config.env and this array has not joined the tailnet yet."
+        Write-Err "TS_AUTHKEY is empty in config.env and this stack has not joined the tailnet yet."
         Write-Err "Create a key at https://login.tailscale.com/admin/settings/keys"
         exit 1
     }
@@ -431,55 +439,14 @@ function Stop-Array {
 
 <#
 .SYNOPSIS
-How the stack is deleted: its node leaves the tailnet, its tailnet state goes from the array, then
-everything stops as in down, so a later up joins fresh. Removing the folder is the human's step.
-.NOTES
-The node key lives on the array, which only the running mounter has mounted and down unmounts, so
-unlike the other stacks the node is removed before the down: tailscale is stopped first so the node
-is quiet, then the state is read and removed through the mounter. Once started, the down always runs.
+How the stack is deleted: everything stops as in down, then its node leaves the tailnet and its
+tailnet state goes from data\tailscale, so a later up joins fresh. Removing the folder is the human's step.
 #>
 function Invoke-Delete {
-    $running = docker inspect -f "{{.State.Running}}" storage-mounter 2>$null
-    if ($running -ne "true") {
-        Write-Err "The node identity is on the array, which is not mounted; run '.\docker-compose.ps1 up' first, then delete."
-        exit 1
-    }
-    $tailnetFolder = "/mnt/storage/$(Get-ConfigValue "ARRAY_PREFIX" "storage")-data1/.storage/tailscale"
-    $nodeName = Get-ConfigValue "STORAGE_HOST" (Get-ConfigValue "TS_HOSTNAME" "storage")
-    Write-Step "Stopping the tailnet node..."
-    docker compose @composeArgs stop tailscale
-    $removed = Remove-ArrayTailnetIdentity $tailnetFolder $nodeName
     Stop-Array
-    if (-not $removed) { exit 1 }
+    $nodeName = Get-ConfigValue "STORAGE_HOST" (Get-ConfigValue "TS_HOSTNAME" "storage")
+    if (-not (Remove-TailnetIdentity $tailnetStateFolder $nodeName $configFile)) { exit 1 }
     Write-OK "Deleted. The volumes stay in Docker; remove this folder to finish."
-}
-
-<#
-.SYNOPSIS
-Removes the node the array's tailscaled.state identifies, then that state, through the mounter.
-$false when the node may still be in the tailnet, which keeps the state so delete can run again.
-#>
-function Remove-ArrayTailnetIdentity([string]$TailnetFolder, [string]$NodeName) {
-    docker compose @composeArgs exec -T mounter test -f "$TailnetFolder/tailscaled.state"
-    if ($LASTEXITCODE -ne 0) {
-        Write-OK "No node identity on the array, so no node is removed from the tailnet."
-        return $true
-    }
-    $state = (docker compose @composeArgs exec -T mounter cat "$TailnetFolder/tailscaled.state") -join "`n"
-    $nodeId = Get-TailnetNodeId $state
-    if (-not $nodeId) {
-        Write-Err "The array's tailscaled.state names no node, so none is removed and the state is kept."
-        Write-Err "  Remove $NodeName on the Machines page, $TailnetMachinesPage."
-        return $false
-    }
-    if ((Remove-TailnetNode $nodeId $NodeName $configFile) -eq "failed") {
-        Write-Err "The array's tailnet state is kept, so delete can run again."
-        return $false
-    }
-    docker compose @composeArgs exec -T mounter rm -rf $TailnetFolder
-    if ($LASTEXITCODE -ne 0) { Write-Err "Could not remove $TailnetFolder from the array."; return $false }
-    Write-OK "Removed the tailnet state from the array; the next up joins the tailnet fresh."
-    return $true
 }
 
 <#
@@ -590,9 +557,9 @@ function Invoke-Data([object[]]$DataArguments) {
 
 $commands = @{
     "init-config" = "Create config.env, name this host and generate the notification topic"
-    "up"          = "Install or repair the host agent (admin shell), pass the drives through to WSL (or attach the enclosures with usbipd), mount and lock the array, join the tailnet, start the stack (default)"
+    "up"          = "Install or repair the host agent (admin shell), pass the drives through to WSL (or attach the enclosures with usbipd), mount and lock the array when it is connected, join the tailnet, start the stack (default; the array's services wait for the array)"
     "down"        = "Stop the stack, release the lock, unmount and release the drives from WSL (or give the enclosures back), remove the host agent or hand it back to the joined nodes in joined mode (admin shell)"
-    "delete"      = "With the array mounted: remove the stack's node from the tailnet (with TS_API_TOKEN) and its tailnet state from the array, then down; for a stack being removed"
+    "delete"      = "down, then remove the stack's node from the tailnet (with TS_API_TOKEN) and its tailnet state from data\tailscale; for a stack being removed"
     "attach"      = "[disk number]  list the USB disks, or pass a blank one through to WSL as a replacement drive"
     "restart"     = "down, then up"
     "status"      = "Show the containers and their health"

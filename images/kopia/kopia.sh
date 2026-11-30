@@ -1,21 +1,25 @@
 #!/bin/sh
-# Opens (or creates, the first time) the repository on the pool and serves it to the clients while
-# every drive of the array is present; it pauses while one is away, so no snapshot records a missing
-# drive's files as deleted.
+# Waits for the array and its pool (array-gate.sh), then opens (or creates, the first time) the
+# repository on the pool and serves it to the clients while every drive of the array is present; it
+# pauses while one is away, so no snapshot records a missing drive's files as deleted.
 #   kopia.sh                   the server
 #   kopia.sh user <user@host>  add or reset a client account and print its password
 set -eu
 
-export KOPIA_CONFIG_PATH=/state/repository.config
-export KOPIA_LOG_DIR=/state/logs
+[ "${1:-}" = user ] || POOL_MOUNT=/mnt/storage/pool sh /array-gate.sh
+
+state=/mnt/storage/${ARRAY_PREFIX:?}-data1/.storage/kopia
+secrets=/mnt/storage/$ARRAY_PREFIX-data1/.storage/secrets
+export KOPIA_CONFIG_PATH=$state/repository.config
+export KOPIA_LOG_DIR=$state/logs
 export KOPIA_CACHE_DIRECTORY=/cache
 export KOPIA_CHECK_FOR_UPDATES=false
-KOPIA_PASSWORD=$(cat /secrets/kopia-repository)
+KOPIA_PASSWORD=$(cat "$secrets/kopia-repository")
 export KOPIA_PASSWORD
-server_password=$(cat /secrets/kopia-server)
-repository=/repository
-certificate=/state/server.crt
-key=/state/server.key
+server_password=$(cat "$secrets/kopia-server")
+repository=/mnt/storage/pool/kopia
+certificate=$state/server.crt
+key=$state/server.key
 array_env=/status/array.env
 server_pid=
 
@@ -80,8 +84,8 @@ trap 'stop_server; exit 0' TERM INT
 
 # A restart that lands while data1 is still read-only keeps that mount for good; running 10 s before
 # exiting keeps Docker's restart delay short until a restart finds data1 writable.
-if ! touch /state/.writable 2> /dev/null; then log "the state on data1 is read-only; restarting"; sleep 10; exit 1; fi
-rm -f /state/.writable
+if ! touch "$state/.writable" 2> /dev/null; then log "the state on data1 is read-only; restarting"; sleep 10; exit 1; fi
+rm -f "$state/.writable"
 
 if [ -f "$repository/kopia.repository.f" ]; then
     kopia repository connect filesystem --path="$repository"
@@ -89,9 +93,8 @@ else
     kopia repository create filesystem --path="$repository"
 fi
 
-# Once data1 is mounted anew or the pool is gone, only a fresh container sees the live bind mounts, so
-# it exits and Docker restarts it; never while data1 is away, as Docker gives up a restart whose bind
-# mounts fail.
+# Once data1 is mounted anew or the pool is gone, the server still holds the old ones open, so it
+# exits and Docker restarts it, into the gate while data1 is away.
 generation=$(array_value generation)
 while true; do
     current=$(array_value generation)
