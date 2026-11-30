@@ -2,7 +2,8 @@ A portable storage array in Docker: USB drive enclosures, mounted by label and p
 [mergerfs](https://github.com/trapexit/mergerfs), served over [Tailscale](https://tailscale.com/)
 with real HTTPS to every device on your tailnet, and at `http://localhost:8442` on the host. It runs
 on whichever computer the enclosures are plugged into, Linux directly and Windows through Docker Desktop, whose
-WSL2 VM gets the drives passed through with `wsl --mount --bare`, and all of its state lives on the drives.
+WSL2 VM gets the drives passed through with `wsl --mount --bare`. The array's state lives on its drives;
+the stack starts without them, and the array's services wait until they are connected.
 
 Status: complete for test drives (mounting, the lock, the pool, SnapRAID parity, the dashboard,
 Samba, Syncthing and Kopia); the migration onto the real drives follows.
@@ -14,13 +15,13 @@ Samba, Syncthing and Kopia); the migration onto the real drives follows.
 | `mounter` | built, `debian:trixie-slim` | finds every node on the host by metadata: mounts each array's drives by their ext4 labels under `/mnt/storage/<label>`, holds each array's lock, mirrors the stack state from `data1` to `data2`, and lists the drive and folder nodes it finds under `NODE_VOLUMES` |
 | `pool` | built, `debian:trixie-slim` + mergerfs 2.40 | one view of each array's data drives, the cluster's at `/mnt/storage/pool`, any other's at `/mnt/storage/pool-<id>` |
 | `snapraid` | built, `debian:trixie-slim` + SnapRAID 12.4 | writes each array's SnapRAID config from the drives it has seen, syncs once the last sync is a day old and scrubs once the last scrub is a week old, each array on its own |
-| `tailscale` | `tailscale/tailscale:v1.102.4` | joins your tailnet as `storage` inside the gateway's network and forwards the tailnet ports; its node key lives on the array |
+| `tailscale` | `tailscale/tailscale:v1.102.4` | joins your tailnet as `storage` inside the gateway's network and forwards the tailnet ports; its node key is this host's, in `data/tailscale` (gitignored) |
 | `dashboard` | built, TypeScript on Node 20 + SnapRAID | every node of this host and the other hosts, their drives with SMART health, parity, Syncthing devices and folders, the actions below, and the join of new devices |
 | `gateway` | `caddy:2.11.4-alpine` | HTTPS for the `ts.net` name with certificates from Tailscale, in front of the dashboard and Kopia; the dashboard also on `127.0.0.1:8442`, the Syncthing GUI only there, on `127.0.0.1:8443` |
 | `samba` | `ghcr.io/crazy-max/samba:4.23.8` | the pool as one SMB share, `\\storage.<tailnet>.ts.net\storage` |
 | `syncthing` | built, `ghcr.io/syncthing/syncthing:2.1.6` + jq | a Syncthing peer whose folders live anywhere in the pool, nested ones too (`pool/Documents`, `pool/Documents/GitHub`); its GUI is on this host only, `http://localhost:8443`; it applies the connection profile at each start |
 | `nodes` | built, `debian:trixie-slim` + Syncthing 2.1.6 | one Syncthing per drive node, folder node and array other than the cluster, each with the identity kept on its own storage, on sync ports 22021 and up (22001 to 22020 are the host agent's), applying the connection profile at each start |
-| `bridge` | `syncthing/relaysrv:2.1.7` | the host's one private Syncthing relay on port 22100, in the gateway's network, for peers that share no network with a Docker node; its key lives in `data/secrets/bridge` (gitignored), so its relay id survives a rebuild; once started it does not need the array, but on a fresh start it comes up with the rest of the stack, which today needs the array |
+| `bridge` | `syncthing/relaysrv:2.1.7` | the host's one private Syncthing relay on port 22100, in the gateway's network, for peers that share no network with a Docker node; its key lives in `data/secrets/bridge` (gitignored), so its relay id survives a rebuild; it never needs the array |
 | `kopia` | built from the Kopia 0.23.1 release binary | a Kopia repository server on `pool/kopia`, `https://storage.<tailnet>.ts.net:51515` |
 
 Every image is pinned to a version.
@@ -45,11 +46,20 @@ two files at the roots of the volumes the host mounts under `NODE_VOLUMES` (Linu
 stack looks only in its own `node-volumes-unset` folder; on Windows the host agent finds them). A device or mount event starts a discovery at once, and a slow poll
 (`DISCOVERY_POLL_SECONDS`) catches a missed one.
 
-The array named by `ARRAY_PREFIX`, the cluster, holds the stack state in `/.storage/` on its
-`data1`, mirrored to `data2`. **One host at a time**: each array's mounter writes its host name and
-a heartbeat into the lock on that array's `data1` every minute; the stack refuses to start while
-another host held the cluster's lock in the last ten minutes, and leaves any other array alone
-while its lock is held elsewhere. `down` releases them.
+The array named by `ARRAY_PREFIX`, the cluster, holds its services' state (the Syncthing, Kopia
+and Samba state and logins) in `/.storage/` on its `data1`, mirrored to `data2`. **One host at a
+time**: each array's mounter writes its host name and a heartbeat into the lock on that array's
+`data1` every minute, and leaves an array alone while another host held its lock in the last ten
+minutes. `down` releases them.
+
+**Without the array.** The mounter runs without the cluster's drives and claims the array when its
+`data1` is connected and no other host holds it, like any other array. Until then the dashboard
+shows it absent (or in use by the other host), and the gateway, tailscale, the dashboard, the bridge
+and the drive and folder nodes run as usual. Syncthing, Samba and Kopia wait in
+`services/array-gate.sh` until the mounter holds `data1` (and, for Kopia, the pool is mounted),
+reaching it through `/mnt/storage` rather than bind mounts of paths on it; nothing has to be run
+when the drives arrive, and a reboot without them behaves the same. A device cannot join while the cluster is absent, since a join adds
+it to the cluster's Syncthing.
 
 ### Moving an array from the old labels
 
@@ -166,7 +176,10 @@ admit (from the setup repo's folder list, priority 80 for `synced`, 30 for `arch
 leaves its node), and records the device in the setup repo (`SETUP_REPO_DIR`, by default the stack's
 own data repo in `data/`, with the list at `SETUP_LAYOUT`, by default `data/drive-sync.toml`) with a
 commit and a push, or, while that repo holds no list, on this host only. Calling it again with the
-same name and ID is harmless; a known name with another device ID gets 409.
+same name and ID is harmless; a known name with another device ID gets 409. The record keeps the
+caller's Tailscale stable node ID, and a device's own nodes (its connections entry, its layered
+sync) are answered only to that node: a new device that takes a removed one's MagicDNS name gets
+nothing, and a renamed one keeps its nodes. A join again records the node that called.
 
 ## The data repo
 
@@ -263,22 +276,17 @@ commands and nothing needs installing.
 ## Deleting the stack
 
 `down` keeps the node in the tailnet, so the next `up` comes back under the same name. To remove the
-stack for good, run `.\docker-compose.ps1 delete` while the stack is up, then remove the folder.
-
-The order differs from the other stacks because the node key lives on the array
-(`<ARRAY_PREFIX>-data1/.storage/tailscale`), which only the running mounter has mounted and `down`
-unmounts. So `delete` refuses unless the mounter runs, and touches nothing then. Otherwise it stops
-the tailscale container so the node is quiet, reads the stable node ID from the array's
-`tailscaled.state` (never the name, so another device named `storage` stays), removes that node
-through the Tailscale API, removes the tailnet state from the array so a later `up` joins fresh, and
-then runs `down` in full. Once it has started, the `down` always runs.
+stack for good, run `.\docker-compose.ps1 delete`, then remove the folder. It runs `down`, reads the
+stable node ID from `data/tailscale/tailscaled.state` (never the name, so another device named
+`storage` stays), removes that node through the Tailscale API and removes `data/tailscale`, so a
+later `up` joins fresh.
 
 The removal uses `TS_API_TOKEN` from `config.env`: an access token from
 [Settings, Keys](https://login.tailscale.com/admin/settings/keys) of an account that may remove
 devices (Owner, Admin or IT admin). Without one, `delete` prints the node's name and ID to remove on
 the [Machines page](https://login.tailscale.com/admin/machines) and still clears the state. When the
-API refuses or does not answer, the state stays on the array, `delete` still runs `down` and fails,
-and it can run again after the next `up`. Everything else on the array stays.
+API refuses or does not answer, the state stays, `delete` fails and can run again. The array is not
+touched.
 
 ## Windows: the host agent
 

@@ -103,7 +103,7 @@ describe("the instances a joining device is added to", () => {
     const recorded: JoinedDevice[] = [];
     const pushed: string[] = [];
     const dependencies: JoinDependencies = {
-      whois: async () => ({ loginName: "owner@example.com", tags: [], nodeName: "laptop.example.ts.net", addresses: ["100.64.0.5/32"] }),
+      whois: async () => ({ loginName: "owner@example.com", tags: [], nodeId: "nLaptop1CNTRL", nodeName: "laptop.example.ts.net", addresses: ["100.64.0.5/32"] }),
       allowedUsers: async () => ["owner@example.com"],
       requiredTag: "tag:storage",
       instances: () => joinInstances(sources),
